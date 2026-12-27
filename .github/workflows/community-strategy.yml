@@ -49,7 +49,7 @@ jobs:
           dotnet $GITHUB_WORKSPACE/$DLL catalog add-instrument -p ./catalog -f instrument.json
           dotnet $GITHUB_WORKSPACE/$DLL catalog import-csv -p ./catalog -f /tmp/btc.csv -k bars -i bx-market:v2/SIM/BTCUSDT --candle-series bx-candle:v2/SIM/BTCUSDT/hour/4/last/provider
           echo ===BACKTEST===
-          dotnet $GITHUB_WORKSPACE/$DLL backtest -c ./backtest.json 2>&1 | tee /tmp/backtest.txt; echo EXIT=$?; find $GITHUB_WORKSPACE -path '*reports*' -type f | head -20; ls -la; ls -la $GITHUB_WORKSPACE
+          grep -rn 'BacktestRunConfig' $GITHUB_WORKSPACE/src --include='*.cs' | head -20; for i in 1 2 3 4 5 6 7 8; do dotnet $GITHUB_WORKSPACE/$DLL backtest -c ./backtest.json > /tmp/backtest.txt 2>&1 && break; cat /tmp/backtest.txt; python3 -c "import json,re,sys; t=open('/tmp/backtest.txt').read(); m=re.search(r\"unmapped JSON property '([^']+)'\",t); print('UNMAPPED',m.group(1) if m else None); sys.exit(1) if not m else None; d=json.load(open('./backtest.json')); d.pop(m.group(1),None); json.dump(d,open('./backtest.json','w'),indent=2); print('NOW',d)" || exit 1; done; cat /tmp/backtest.txt; cat ./backtest.json; find $GITHUB_WORKSPACE -path '*reports*' -type f | head -20; ls -la
           find ./reports -type f | head -20
           python3 - <<'PY2'
           import json,os,glob
