@@ -1,0 +1,23 @@
+name: community-strategy
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  explore:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Explore CLI
+        run: |
+          set +e
+          grep -rhoE '"(data|ind|cond|logic|math|act|risk|state|time)\.[a-zA-Z]+"' src/Bytex.Documents/Catalog | sort -u
+          echo ===SIZING===
+          grep -rn -i 'sizing\|percent.*equity\|equity.*percent' src/Bytex.Documents | head -80
+          echo ===BUILD===
+          dotnet build src/Bytex.Cli -c Release -v q --nologo 2>&1 | tail -20
+          DLL=$(find src/Bytex.Cli/bin/Release -name 'bytex.dll' | head -1); echo DLL=$DLL
+          for args in "--help" "documents --help" "documents validate --help" "documents nodes --help" "backtest --help" "catalog --help" "catalog import-csv --help" "catalog fetch-instruments --help"; do echo "=== $args ==="; dotnet $DLL $args 2>&1 | head -60; done
