@@ -48,7 +48,7 @@ jobs:
           json.dump(bt,open(D+'/backtest.json','w'),indent=2)
           rows=[]; start=int(datetime.datetime(2023,1,1,tzinfo=datetime.timezone.utc).timestamp()*1000); end=int(datetime.datetime(2026,12,20,tzinfo=datetime.timezone.utc).timestamp()*1000)
           while start<end:
-           u=f'https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=4h&startTime={start}&endTime={end}&limit=1000'
+           u=f'https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=4h&startTime={start}&endTime={end}&limit=1000'
            data=json.load(urllib.request.urlopen(u,timeout=30))
            if not data: break
            rows+=data; start=data[-1][0]+1
