@@ -19,30 +19,20 @@ jobs:
           dotnet $DLL documents catalog > /tmp/catalog.json || true
           python3 - <<'PY'
           import json,os,urllib.request,csv,datetime
-          try:
-           cat=json.load(open('/tmp/catalog.json'))
-           s=json.dumps(cat)
-           print('CATALOG_BYTES',len(s))
-           def walk(o):
-            if isinstance(o,dict):
-             t=o.get('type') or o.get('nodeType') or o.get('id')
-             if t in ('act.order','risk.exit','ind.ichimoku','ind.aroon','ind.adx','cond.all','cond.any','cond.compare','cond.cross','data.price','data.bars','math.constant','act.close'):
-              print('NODE',json.dumps(o)[:2000])
-             for v in o.values(): walk(v)
-            elif isinstance(o,list):
-             for v in o: walk(v)
-           walk(cat)
-          except Exception as e: print('CATALOG_PARSE_FAIL',e,open('/tmp/catalog.json').read()[:2000])
+          cat=json.load(open('/tmp/catalog.json'))
+          want=('act.order','risk.exit','ind.ichimoku','ind.aroon','ind.adx','cond.all','cond.any','cond.compare','cond.cross','data.price','data.bars','act.close','ind.rsi')
+          for nd in cat.get('nodes',[]):
+           if nd.get('type') in want:
+            print('PORTS',nd['type'],'in',[p['name'] for p in nd.get('inputs',[])],'out',[p['name'] for p in nd.get('outputs',[])],'params',[(p['name'],p.get('required'),p.get('default')) for p in nd.get('params',[])])
           D='examples/community/wrvnnull-cloud-shelf-pullback'; os.makedirs(D,exist_ok=True)
           def n(i,t,p=None): return {'id':i,'type':t,'params':p or {}}
-          def e(a,ap,b,bp): return {'from':a,'fromPort':ap,'to':b,'toPort':bp}
-          nodes=[n('bars','data.bars',{'barType':'hour/4/last/provider'}),n('price','data.price'),n('ich','ind.ichimoku',{'conversionPeriod':9,'basePeriod':26,'spanPeriod':52}),n('aroon','ind.aroon',{'period':25}),n('rsi','ind.rsi',{'period':14}),n('adx','ind.adx',{'period':14}),n('c45','math.constant',{'value':45}),n('c62','math.constant',{'value':62}),n('c20','math.constant',{'value':20}),n('c18','math.constant',{'value':18}),n('aboveCloud','cond.compare',{'operator':'gt'}),n('convAboveBase','cond.compare',{'operator':'gt'}),n('aroonStrong','cond.compare',{'operator':'gt'}),n('rsiReclaim','cond.cross',{'direction':'up'}),n('rsiNotChasing','cond.compare',{'operator':'lt'}),n('trendStrength','cond.compare',{'operator':'gt'}),n('entry','cond.all'),n('buy','act.order',{'side':'buy'}),n('convCrossDown','cond.cross',{'direction':'down'}),n('belowCloud','cond.compare',{'operator':'lt'}),n('exit','cond.any'),n('close','act.close'),n('risk','risk.exit',{'stopLossPercent':4,'takeProfitPercent':15})]
-          edges=[]
-          for t in ('price','ich','aroon','rsi','adx'): edges.append(e('bars','bars',t,'bars'))
-          edges+=[e('price','close','aboveCloud','a'),e('ich','cloudTop','aboveCloud','b'),e('ich','conversion','convAboveBase','a'),e('ich','base','convAboveBase','b'),e('aroon','oscillator','aroonStrong','a'),e('c20','value','aroonStrong','b'),e('rsi','value','rsiReclaim','a'),e('c45','value','rsiReclaim','b'),e('rsi','value','rsiNotChasing','a'),e('c62','value','rsiNotChasing','b'),e('adx','value','trendStrength','a'),e('c18','value','trendStrength','b')]
-          for c in ('aboveCloud','convAboveBase','aroonStrong','rsiReclaim','rsiNotChasing','trendStrength'): edges.append(e(c,'result','entry','conditions'))
-          edges+=[e('entry','result','buy','trigger'),e('ich','conversion','convCrossDown','a'),e('ich','base','convCrossDown','b'),e('price','close','belowCloud','a'),e('ich','cloudTop','belowCloud','b'),e('convCrossDown','result','exit','conditions'),e('belowCloud','result','exit','conditions'),e('exit','result','close','trigger'),e('buy','order','risk','entry')]
-          doc={'schemaVersion':'2.0','name':'Cloud Shelf Pullback','description':'Long-only BTCUSDT 4h: Ichimoku cloud shelf, Aroon trend maturity, RSI pullback reclaim, ADX filter.','nodes':nodes,'edges':edges}
+          def e(a,b): return {'from':a,'to':b}
+          nodes=[n('bars','data.bars',{'candleSeries':'main'}),n('price','data.price'),n('ich','ind.ichimoku',{'conversion':9,'base':26,'spanB':52}),n('aroon','ind.aroon',{'period':25}),n('rsi','ind.rsi',{'period':14}),n('adx','ind.adx',{'period':14}),n('aboveCloud','cond.compare',{'op':'gt'}),n('convAboveBase','cond.compare',{'op':'gt'}),n('aroonStrong','cond.compare',{'op':'gt','constant':20}),n('rsiReclaim','cond.cross',{'direction':'above','constant':45}),n('rsiNotChasing','cond.compare',{'op':'lt','constant':62}),n('trendStrength','cond.compare',{'op':'gt','constant':18}),n('entry','cond.all'),n('buy','act.order',{'side':'buy','orderType':'market','sizing':{'mode':'percentEquity','percent':50},'timeInForce':'gtc','reduceOnly':False}),n('convCrossDown','cond.cross',{'direction':'below'}),n('belowCloud','cond.compare',{'op':'lt'}),n('exit','cond.any'),n('close','act.close'),n('risk','risk.exit',{'stopLossPercent':4,'takeProfitPercent':15})]
+          edges=[e('bars:bars',t+':bars') for t in ('price','ich','aroon','rsi','adx')]
+          edges+=[e('price:value','aboveCloud:a'),e('ich:cloudTop','aboveCloud:b'),e('ich:conversion','convAboveBase:a'),e('ich:base','convAboveBase:b'),e('aroon:oscillator','aroonStrong:a'),e('rsi:value','rsiReclaim:value'),e('rsi:value','rsiNotChasing:a'),e('adx:value','trendStrength:a')]
+          edges+=[e(c+':out','entry:in') for c in ('aboveCloud','convAboveBase','aroonStrong','rsiReclaim','rsiNotChasing','trendStrength')]
+          edges+=[e('entry:out','buy:trigger'),e('ich:conversion','convCrossDown:value'),e('ich:base','convCrossDown:reference'),e('price:value','belowCloud:a'),e('ich:cloudTop','belowCloud:b'),e('convCrossDown:out','exit:in'),e('belowCloud:out','exit:in'),e('exit:out','close:trigger')]
+          doc={'schemaVersion':'2.0','metadata':{'id':'wrvnnull-cloud-shelf-pullback','name':'Cloud Shelf Pullback','description':'Long-only BTCUSDT 4h spot: price above the Ichimoku cloud shelf with conversion above base, Aroon oscillator trend maturity, RSI reclaim of 45 after a pullback without chasing above 62, and ADX trend-strength filter. Exit on conversion/base cross down or close back below the cloud top, with 4 percent stop and 15 percent target.','author':'wrvnnull','version':'1.0.0'},'runMode':'constant','marketRegime':'spot','instruments':[{'instrumentId':'bx-market:v2/BINANCE/BTCUSDT','marketType':'spot','symbol':'BTCUSDT','venue':'BINANCE'}],'candleSeriesDefinitions':[{'id':'main','candleSeriesId':'bx-candle:v2/BINANCE/BTCUSDT/hour/4/last/provider','instrumentId':'bx-market:v2/BINANCE/BTCUSDT','aggregation':'hour','step':4,'priceBasis':'last','source':'provider'}],'parameters':[],'nodes':nodes,'edges':edges}
           json.dump(doc,open(D+'/strategy.json','w'),indent=2)
           bt={'venue':'SIM','catalogPath':'./catalog','candleSeries':'bx-candle:v2/SIM/BTCUSDT/hour/4/last/provider','documentPath':'./strategy.json','startingBalances':['10000 USDT'],'output':'./reports'}
           json.dump(bt,open(D+'/backtest.json','w'),indent=2)
@@ -65,6 +55,4 @@ jobs:
           dotnet $GITHUB_WORKSPACE/$DLL catalog import-csv -p ./catalog -f /tmp/btc.csv -k bars -i bx-market:v2/SIM/BTCUSDT --candle-series bx-candle:v2/SIM/BTCUSDT/hour/4/last/provider
           echo ===BACKTEST===
           dotnet $GITHUB_WORKSPACE/$DLL backtest -c ./backtest.json | tee /tmp/backtest.txt
-          find ./reports -type f | head -20
-          cp /tmp/backtest.txt ./result.txt
-          ls -la
+          find ./reports -type f | head -20; ls -la
