@@ -4,20 +4,67 @@ on:
 permissions:
   contents: write
 jobs:
-  explore:
+  build-strategy:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - name: Explore CLI
+      - name: Generate validate backtest
         run: |
-          set +e
-          grep -rhoE '"(data|ind|cond|logic|math|act|risk|state|time)\.[a-zA-Z]+"' src/Bytex.Documents/Catalog | sort -u
-          echo ===SIZING===
-          grep -rn -i 'sizing\|percent.*equity\|equity.*percent' src/Bytex.Documents | head -80
-          echo ===BUILD===
-          dotnet build src/Bytex.Cli -c Release -v q --nologo 2>&1 | tail -20
-          DLL=$(find src/Bytex.Cli/bin/Release -name 'bytex.dll' | head -1); echo DLL=$DLL
-          for args in "--help" "documents --help" "documents validate --help" "documents nodes --help" "backtest --help" "catalog --help" "catalog import-csv --help" "catalog fetch-instruments --help"; do echo "=== $args ==="; dotnet $DLL $args 2>&1 | head -60; done
+          set -e
+          dotnet build src/Bytex.Cli -c Release -v q --nologo 2>&1 | tail -5
+          DLL=$(find src/Bytex.Cli/bin/Release -name 'bytex.dll' | head -1)
+          dotnet $DLL documents catalog > /tmp/catalog.json || true
+          python3 - <<'PY'
+          import json,os,urllib.request,csv,datetime
+          try:
+           cat=json.load(open('/tmp/catalog.json'))
+           s=json.dumps(cat)
+           print('CATALOG_BYTES',len(s))
+           def walk(o):
+            if isinstance(o,dict):
+             t=o.get('type') or o.get('nodeType') or o.get('id')
+             if t in ('act.order','risk.exit','ind.ichimoku','ind.aroon','ind.adx','cond.all','cond.any','cond.compare','cond.cross','data.price','data.bars','math.constant','act.close'):
+              print('NODE',json.dumps(o)[:2000])
+             for v in o.values(): walk(v)
+            elif isinstance(o,list):
+             for v in o: walk(v)
+           walk(cat)
+          except Exception as e: print('CATALOG_PARSE_FAIL',e,open('/tmp/catalog.json').read()[:2000])
+          D='examples/community/wrvnnull-cloud-shelf-pullback'; os.makedirs(D,exist_ok=True)
+          def n(i,t,p=None): return {'id':i,'type':t,'params':p or {}}
+          def e(a,ap,b,bp): return {'from':a,'fromPort':ap,'to':b,'toPort':bp}
+          nodes=[n('bars','data.bars',{'barType':'hour/4/last/provider'}),n('price','data.price'),n('ich','ind.ichimoku',{'conversionPeriod':9,'basePeriod':26,'spanPeriod':52}),n('aroon','ind.aroon',{'period':25}),n('rsi','ind.rsi',{'period':14}),n('adx','ind.adx',{'period':14}),n('c45','math.constant',{'value':45}),n('c62','math.constant',{'value':62}),n('c20','math.constant',{'value':20}),n('c18','math.constant',{'value':18}),n('aboveCloud','cond.compare',{'operator':'gt'}),n('convAboveBase','cond.compare',{'operator':'gt'}),n('aroonStrong','cond.compare',{'operator':'gt'}),n('rsiReclaim','cond.cross',{'direction':'up'}),n('rsiNotChasing','cond.compare',{'operator':'lt'}),n('trendStrength','cond.compare',{'operator':'gt'}),n('entry','cond.all'),n('buy','act.order',{'side':'buy'}),n('convCrossDown','cond.cross',{'direction':'down'}),n('belowCloud','cond.compare',{'operator':'lt'}),n('exit','cond.any'),n('close','act.close'),n('risk','risk.exit',{'stopLossPercent':4,'takeProfitPercent':15})]
+          edges=[]
+          for t in ('price','ich','aroon','rsi','adx'): edges.append(e('bars','bars',t,'bars'))
+          edges+=[e('price','close','aboveCloud','a'),e('ich','cloudTop','aboveCloud','b'),e('ich','conversion','convAboveBase','a'),e('ich','base','convAboveBase','b'),e('aroon','oscillator','aroonStrong','a'),e('c20','value','aroonStrong','b'),e('rsi','value','rsiReclaim','a'),e('c45','value','rsiReclaim','b'),e('rsi','value','rsiNotChasing','a'),e('c62','value','rsiNotChasing','b'),e('adx','value','trendStrength','a'),e('c18','value','trendStrength','b')]
+          for c in ('aboveCloud','convAboveBase','aroonStrong','rsiReclaim','rsiNotChasing','trendStrength'): edges.append(e(c,'result','entry','conditions'))
+          edges+=[e('entry','result','buy','trigger'),e('ich','conversion','convCrossDown','a'),e('ich','base','convCrossDown','b'),e('price','close','belowCloud','a'),e('ich','cloudTop','belowCloud','b'),e('convCrossDown','result','exit','conditions'),e('belowCloud','result','exit','conditions'),e('exit','result','close','trigger'),e('buy','order','risk','entry')]
+          doc={'schemaVersion':'2.0','name':'Cloud Shelf Pullback','description':'Long-only BTCUSDT 4h: Ichimoku cloud shelf, Aroon trend maturity, RSI pullback reclaim, ADX filter.','nodes':nodes,'edges':edges}
+          json.dump(doc,open(D+'/strategy.json','w'),indent=2)
+          bt={'venue':'SIM','catalogPath':'./catalog','candleSeries':'bx-candle:v2/SIM/BTCUSDT/hour/4/last/provider','documentPath':'./strategy.json','startingBalances':['10000 USDT'],'output':'./reports'}
+          json.dump(bt,open(D+'/backtest.json','w'),indent=2)
+          rows=[]; start=int(datetime.datetime(2023,1,1,tzinfo=datetime.timezone.utc).timestamp()*1000); end=int(datetime.datetime(2026,12,20,tzinfo=datetime.timezone.utc).timestamp()*1000)
+          while start<end:
+           u=f'https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=4h&startTime={start}&endTime={end}&limit=1000'
+           data=json.load(urllib.request.urlopen(u,timeout=30))
+           if not data: break
+           rows+=data; start=data[-1][0]+1
+           if len(data)<1000: break
+          with open('/tmp/btc.csv','w',newline='') as f:
+           w=csv.writer(f); w.writerow(['timestamp','open','high','low','close','volume'])
+           for r in rows: w.writerow([datetime.datetime.fromtimestamp(r[0]/1000,datetime.timezone.utc).isoformat().replace('+00:00','Z'),r[1],r[2],r[3],r[4],r[5]])
+          print('ROWS',len(rows))
+          PY
+          echo ===VALIDATE===
+          dotnet $DLL documents validate -d examples/community/wrvnnull-cloud-shelf-pullback/strategy.json
+          echo ===IMPORT===
+          cd examples/community/wrvnnull-cloud-shelf-pullback
+          dotnet $GITHUB_WORKSPACE/$DLL catalog import-csv -p ./catalog -f /tmp/btc.csv -k bars -i bx-market:v2/SIM/BTCUSDT --candle-series bx-candle:v2/SIM/BTCUSDT/hour/4/last/provider
+          echo ===BACKTEST===
+          dotnet $GITHUB_WORKSPACE/$DLL backtest -c ./backtest.json | tee /tmp/backtest.txt
+          find ./reports -type f | head -20
+          cp /tmp/backtest.txt ./result.txt
+          ls -la
