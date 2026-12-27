@@ -56,7 +56,7 @@ jobs:
           dotnet $DLL documents validate -d examples/community/wrvnnull-cloud-shelf-pullback/strategy.json
           echo ===IMPORT===
           cd examples/community/wrvnnull-cloud-shelf-pullback
-          printf '%s' '{"id":"bx-market:v2/SIM/BTCUSDT","kind":"spot","rawSymbol":"BTCUSDT","assetClass":"Crypto","instrumentClass":"Spot","baseCurrency":"BTC","quoteCurrency":"USDT","pricePrecision":2,"sizePrecision":5,"priceIncrement":"0.01","sizeIncrement":"0.00001","minNotional":"10 USDT","makerFee":"0.001","takerFee":"0.001"}' > /tmp/instrument.json; dotnet $GITHUB_WORKSPACE/$DLL catalog add-instrument -p ./catalog -f /tmp/instrument.json; dotnet $GITHUB_WORKSPACE/$DLL catalog import-csv -p ./catalog -f /tmp/btc.csv -k bars -i bx-market:v2/SIM/BTCUSDT --candle-series bx-candle:v2/SIM/BTCUSDT/hour/4/last/provider
+          printf '%s' '{"id":"bx-market:v2/SIM/BTCUSDT","kind":"CurrencyPair","rawSymbol":"BTCUSDT","assetClass":"Crypto","instrumentClass":"Spot","baseCurrency":"BTC","quoteCurrency":"USDT","pricePrecision":2,"sizePrecision":5,"priceIncrement":"0.01","sizeIncrement":"0.00001","minNotional":"10 USDT","makerFee":"0.001","takerFee":"0.001"}' > /tmp/instrument.json; dotnet $GITHUB_WORKSPACE/$DLL catalog add-instrument -p ./catalog -f /tmp/instrument.json; dotnet $GITHUB_WORKSPACE/$DLL catalog import-csv -p ./catalog -f /tmp/btc.csv -k bars -i bx-market:v2/SIM/BTCUSDT --candle-series bx-candle:v2/SIM/BTCUSDT/hour/4/last/provider
           echo ===BACKTEST===
           dotnet $GITHUB_WORKSPACE/$DLL backtest -c ./backtest.json | tee /tmp/backtest.txt
           find ./reports -type f | head -20; ls -la
